@@ -1,0 +1,7 @@
+.pio/
+.venv/
+__pycache__/
+*.csv
+!sample.csv
+.env
+.vscode/
