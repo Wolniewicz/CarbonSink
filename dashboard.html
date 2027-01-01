@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CarbonSink · Bench simulator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f2;color:#172f2b;font:15px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{width:min(1110px,92%);margin:auto}header{background:#103831;color:white}header>div,.row,nav,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header>div{height:72px}b.brand{font-size:22px;letter-spacing:-1px;display:flex;align-items:center;gap:10px}.badge{background:#f8e4ac;color:#694714;padding:6px 12px;border-radius:20px;font-size:13px;font-weight:650}
+main{padding:32px 0}h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,36px);letter-spacing:-1.3px}h2{font-size:18px;letter-spacing:-.4px}p,small,label,footer{color:#546b65;font-size:14px}p{margin-top:6px}button,select{background:white;color:inherit;border:1px solid #cdd7d2;border-radius:9px;padding:11px 14px;font:600 14px system-ui;cursor:pointer}button:hover,select:hover{background:#e8efec}#download{background:#15594c;color:white;border-color:#15594c}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:24px 0 16px}article,section{background:white;border:1px solid #dfe5df;border-radius:16px;padding:22px;box-shadow:0 2px 4px #16392c04}article b{font-size:15px}i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:8px;background:#008470}.blue{background:#5063cc}strong{display:block;font-size:40px;letter-spacing:-1.6px;margin:10px 0 4px}strong small{letter-spacing:0;font-weight:500}article:last-child{background:#deeee4;border-color:#d0e5d6}canvas{width:100%;height:275px;display:block;margin-top:12px;touch-action:pan-y}#inspect{font:13px ui-monospace,monospace;min-height:20px}#status{font-weight:600;color:#116552}#status.warn{color:#a24113}.tools{margin:16px 0;justify-content:flex-start;gap:24px}.tools label{display:grid;gap:6px}.tools div{margin-right:auto}footer{line-height:1.6}
+@media(max-width:720px){main{padding:20px 0}.cards{grid-template-columns:1fr 1fr;gap:8px;margin:16px 0 10px}article:last-child{grid-column:span 2}article,section{padding:14px}strong{font-size:30px;margin:5px 0}article b,article p{font-size:13px}canvas{height:230px}.tools{gap:14px}.tools div{width:100%}.tools label{flex:auto}header>div{height:62px}b.brand{font-size:19px}button,select{padding:10px}nav{gap:8px}}
+</style>
+<header><div><b class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="#a9efbb" stroke-width="3" stroke-linecap="round"><path d="M26 7A13 13 0 1 0 26 25M10 14l6 6 6-6M16 6v14"/></svg>CarbonSink</b><span class="badge">Simulated data</span></div></header>
+<main><div class="row"><div><h1>Chamber monitor</h1><p id="status" role="status"></p></div><nav><button id="pause">Ⅱ &nbsp; Pause</button><button id="download">↓ &nbsp; Export CSV</button></nav></div>
+<div class="cards">
+<article><b><i></i>Control · <span id="cid"></span></b><strong id="c"></strong><p id="ce"></p></article>
+<article><b><i class="blue"></i>Test · <span id="tid"></span></b><strong id="t"></strong><p id="te"></p></article>
+<article><b>Control − test</b><strong id="delta"></strong><p id="quality"></p></article>
+</div>
+<section><div class="row"><div><h2>CO₂ concentration</h2><p>Parts per million · local time</p></div><select aria-label="Chart window" id="window"><option value="150">Last 5 min</option><option value="450" selected>Last 15 min</option><option value="900">Last 30 min</option></select></div>
+<canvas aria-label="Control and test carbon dioxide readings over time"></canvas><p id="inspect"></p></section>
+<section class="tools"><div><h2>Simulator</h2><p>Changes regenerate the full history.</p></div>
+<label>Scenario<select id="mode"><option value="effect">Lower test CO₂</option><option value="blank">Matched blanks</option><option value="fault">Probe B dropouts</option><option value="wet">High humidity</option><option value="low">Below 400 ppm</option></select></label>
+<label>Control probe<select id="control"><option>A</option><option>B</option></select></label></section>
+<footer>Generated locally every 2 seconds. Export includes the selected window. Flagged pairs have no calculated difference. A concentration difference alone cannot establish CO₂ capture.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d')
+let faultStart=0, frozen=null,rows=[],left=44,width
+function sample(n,mode,control){
+  const base=532+10*Math.sin(n/41)+6*Math.cos(n/13)+3*Math.sin(n/6)
+  function probe(id){
+    const b=id==='B',test=id!==control
+    if(b && mode==='fault' && ((n-faultStart+15000)%150)<30)return null
+    let ppm=base+(b?-2:2)+2*Math.sin(n*(b?.72:.56))
+    if(test && mode!=='blank')ppm-=33+5*Math.sin(n/23)
+    if(test && mode==='low')ppm-=150
+    return {ppm:Math.round(ppm),temp:+(21+(b?.4:0)+.5*Math.sin(n/57)).toFixed(1),
+      rh:+((test && mode==='wet'?97:46)+(b?1:0)+Math.sin(n/45)).toFixed(1)}
+  }
+  const A=probe('A'),B=probe('B'),c=control==='A'?A:B,t=control==='A'?B:A
+  const flags=[]
+  for(const [id,p] of Object.entries({a:A,b:B})){
+    if(!p)flags.push(id+'_I2C')
+    else if(p.ppm<400)flags.push(id+'_ppm_range')
+    else if(p.rh>=95)flags.push(id+'_condensation_risk')
+  }
+  return {n,A,B,c,t,flags:flags.join('|'),delta:flags.length?null:c.ppm-t.ppm}
+}
+const time=r=>new Date(r.n*2000).toTimeString().slice(0,8)
+function inspect(r){
+  $('inspect').textContent=time(r)+'   Control '+(r.c?.ppm??'—')+'   Test '+(r.t?.ppm??'—')+' ppm  '+r.flags
+}
+function render(){
+  const mode=$('mode').value,control=$('control').value,count=+$('window').value
+  const end=frozen??Math.floor(Date.now()/2000)
+  rows=Array.from({length:count},(_,i)=>sample(end-count+1+i,mode,control))
+  const r=rows.at(-1)
+  for(const k of ['c','t']){
+    const p=r[k]
+    $(k+'id').textContent=k==='c'?control:control==='A'?'B':'A'
+    $(k).innerHTML=(p?.ppm??'—')+' <small>ppm</small>'
+    $(k+'e').textContent=p?p.temp.toFixed(1)+' °C   ·   '+p.rh.toFixed(1)+'% RH':'No reading'
+  }
+  $('delta').innerHTML=(r.delta==null?'—':(r.delta>0?'+':'')+r.delta)+' <small>ppm</small>'
+  $('quality').textContent=r.flags||rows.filter(x=>!x.flags).length+' / '+count+' valid pairs'
+  $('status').textContent=(frozen?'Paused':'Running')+' · '+time(r)+' · '+(r.flags?'Invalid pair':'Paired readings')
+  $('status').className=r.flags?'warn':''
+  inspect(r)
+  draw()
+}
+function draw(){
+  const w=canvas.clientWidth,h=canvas.clientHeight,d=devicePixelRatio
+  canvas.width=w*d;canvas.height=h*d;ctx.scale(d,d)
+  width=w-left-10
+  const values=rows.flatMap(r=>[r.c?.ppm,r.t?.ppm]).filter(Number.isFinite)
+  const step=Math.max(...values)-Math.min(...values)>100?50:20
+  const low=Math.floor((Math.min(...values)-3)/step)*step,high=Math.ceil((Math.max(...values)+3)/step)*step
+  const x=i=>left+width*i/(rows.length-1),y=v=>12+(high-v)*(h-44)/(high-low)
+  ctx.font='12px system-ui';ctx.fillStyle='#60736c';ctx.textAlign='right'
+  for(let v=low;v<=high;v+=step){
+    ctx.fillText(v,left-10,y(v)+4);ctx.fillStyle='#e5ebe7';ctx.fillRect(left,y(v),width,1);ctx.fillStyle='#60736c'
+  }
+  const ticks=w<540?3:6
+  for(let i=0;i<=ticks;i++){
+    const j=Math.round((rows.length-1)*i/ticks)
+    ctx.textAlign=i===0?'left':i===ticks?'right':'center'
+    ctx.fillText(time(rows[j]).slice(0,5),x(j),h-6)
+  }
+  for(const k of ['c','t']){
+    ctx.strokeStyle=k==='c'?'#008470':'#5063cc';ctx.lineWidth=2.3;ctx.lineJoin='round';ctx.beginPath()
+    let gap=true
+    rows.forEach((r,i)=>{
+      if(!r[k]){gap=true;return}
+      if(gap)ctx.moveTo(x(i),y(r[k].ppm));else ctx.lineTo(x(i),y(r[k].ppm))
+      gap=false
+    })
+    ctx.stroke()
+  }
+}
+canvas.onpointermove=e=>inspect(rows[Math.max(0,Math.min(rows.length-1,Math.round((e.offsetX-left)/width*(rows.length-1))))])
+canvas.onpointerleave=()=>inspect(rows.at(-1))
+$('pause').onclick=()=>{
+  frozen=frozen?null:rows.at(-1).n
+  $('pause').textContent=frozen?'▶  Resume':'Ⅱ  Pause';render()
+}
+$('download').onclick=()=>{
+  const control=$('control').value,run='sim_'+$('mode').value+'_'+rows.at(-1).n
+  const lines=['run_id,sequence,timestamp_utc,uptime_ms,sensor_a_id,sensor_b_id,a_ppm,b_ppm,a_temp_C,b_temp_C,a_rh_pct,b_rh_pct,control_minus_test_ppm,pressure_hPa,flow_control_L_min,flow_test_L_min,status,flags,a_ms,b_ms,control_sensor']
+  rows.forEach(({n,A,B,delta,flags},i)=>{
+    const ms=(i+1)*2000
+    lines.push([run,i,new Date(n*2000).toISOString(),ms,'A-ch0','B-ch1',A?.ppm,B?.ppm,A?.temp,B?.temp,A?.rh,B?.rh,delta,'','','',flags?'INVALID':'OK',flags,ms-100,B?ms-50:'',control].join(','))
+  })
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv'}))
+  a.download=run+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+document.querySelectorAll('select').forEach(el=>el.onchange=()=>{if(el.id==='mode')faultStart=(frozen??Math.floor(Date.now()/2000))-10;render()})
+addEventListener('resize',draw);render();setInterval(()=>{if(!frozen)render()},2000)
+</script></html>
+
+

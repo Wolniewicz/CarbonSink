@@ -26,3 +26,11 @@ The logger preserves readings and suppresses the control minus test difference f
 Automatic self-calibration is requested off. No forced calibration or software correction is applied. Start with factory settings. Pressure defaults to disabled (blank CSV). Only set pressure in src/main.cpp from measured absolute station hPa and rebuild. Avoid simultaneous altitude correction.
 
 [Sensor protocol](https://sensirion.com/media/documents/D7CEEF4A/6165372F/Sensirion_CO2_Sensors_SCD30_Interface_Description.pdf) · [Feather pin definitions](https://github.com/espressif/arduino-esp32/blob/2.0.17/variants/adafruit_feather_esp32_v2/pins_arduino.h) · [Adafruit driver](https://github.com/adafruit/Adafruit_SCD30)
+
+## Dashboard demo
+
+Open dashboard.html directly in a modern browser on Windows or Linux. No installation, build or internet needed. Pause to inspect the generated history, change probe assignments, or export the selected window. The dropout scenario starts mid-outage and recovers after about 40 seconds. Simulation only. No USB connection, real data storage or remote monitoring yet.
+
+For an optional phone preview, run python preview.py (python3 on Linux) on a trusted private network. Open the printed LAN URL on the same Wi-Fi. If no LAN URL appears, use the computer's LAN IP at port 8765. This unauthenticated server binds all IPv4 interfaces and serves only the public simulator page. Stop with Ctrl+C. Each browser has independent controls. Do not forward the port to the internet.
+
+Browser regression checks use Node, Playwright and Edge (node dashboard.test.cjs). These are development tools only.
